@@ -4,7 +4,11 @@
 
 ## 可选的本机域名与 macOS 自启动
 
-作者个人环境的固定入口为 `https://youyin-server.home.zqzyz.com`，通过现有 Caddy 转发到 `127.0.0.1:3001`，沿用家庭服务的 Tailscale 访问限制。后台由 `com.zq.douyin-library` LaunchAgent 常驻，登录后启动，异常退出后重启，不依赖 SSH 转发或终端窗口。长时间导入不按页面访问空闲时间停机；重启保留已导入内容和断点，但继续导入仍需当前分享码。
+作者个人环境的固定入口为 `https://youyin-server.home.zqzyz.com`，通过现有 Caddy 转发到 `127.0.0.1:3001`，沿用家庭服务的 Tailscale 访问限制。`com.zq.douyin-library` LaunchAgent 使用 socket 按需唤醒，默认无请求、下载或其他后台任务 20 分钟后退出，不依赖 SSH 转发或终端窗口。下载、登录窗口、链接检测、导入、分享、扫描和维护期间不会空闲退出；重启保留已导入内容和断点，但继续导入仍需当前分享码。
+
+在 macOS 上运行 `python3 apps/admin/deployment/install.py` 安装或迁移此可选部署；`--idle-ms` 可调整空闲时长。安装器保留原有域名、Python 等环境配置，先检查任务状态，忙碌时拒绝重启。监听端口由 launchd 保留，程序退出后下次访问重新唤醒；不配置 `RunAtLoad` 或 `KeepAlive`。手动 `node apps/admin/index.ts` 默认持续运行；可通过 `IDLE_MS` 开启空闲退出，`LIBRARY_LISTEN_FD` 仅供 socket 激活器使用。
+
+`python3 apps/admin/deployment/verify.py` 使用临时空库和独立端口，实测首次访问唤醒、短空闲退出及再次唤醒；不访问抖音，不操作正式资料库。`--output` 可保存验证结果。
 
 本机启动配置 `deployment/com.zq.douyin-library.plist` 不进入代码库；其安装副本位于 `~/Library/LaunchAgents/`，日志位于仓库 `logs/library-server.launchd*.log`。迁移到其他机器时先调整绝对路径。修改启动配置后需重新加载 LaunchAgent；正在导入时先点击停止，待任务结束后再重启。
 

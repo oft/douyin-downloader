@@ -134,5 +134,6 @@ export function mountMaintenanceRoutes(app: Hono, location: LibraryLocation, opt
         } catch (failure) { return c.json({ error: (failure as Error).message }, 409); }
         finally { changing = false; }
     });
-    return { get changing() { return changing || files.active; }, get scanning() { return scanning; } };
+    return { get changing() { return changing || files.active; }, get scanning() { return scanning; },
+        get active() { return scanning || changing || cleaningLogs || diagnosing || files.active; } };
 }

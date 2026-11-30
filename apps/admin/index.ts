@@ -27,6 +27,8 @@ import { transferStoreFile } from './util/transfer-store.ts';
 import { mountMaintenanceRoutes } from './util/maintenance-routes.ts';
 import { isLibraryRequest } from './util/request-origin.ts';
 import { mountAdminWeb } from './util/admin-web.ts';
+import { attachIdleShutdown } from './util/server-lifecycle.ts';
+import type { Server } from 'node:http';
 
 const configFile = process.env.CONFIG_PATH ? path.resolve(process.env.CONFIG_PATH) : path.join(projectRoot, 'config.yml');
 const { downloadRoot, databaseFile } = readLibraryConfig(configFile);
@@ -739,14 +741,29 @@ mountAdminWeb(app);
 
 const serverOptions = { fetch: app.fetch, hostname: '127.0.0.1', port: Number(process.env.PORT ?? 3001) };
 export async function startServer() {
-    const { serve } = await import('@hono/node-server');
-    const server = serve({ ...serverOptions, overrideGlobalObjects: false }, info => console.log(`本地视频资料库 http://127.0.0.1:${info.port}`));
+    const idleMs = Number(process.env.IDLE_MS ?? 0);
+    const fd = process.env.LIBRARY_LISTEN_FD === undefined ? undefined : Number(process.env.LIBRARY_LISTEN_FD);
+    if (fd !== undefined && (!Number.isInteger(fd) || fd < 3)) throw new Error('LIBRARY_LISTEN_FD 必须是继承的监听描述符');
+    const { createAdaptorServer } = await import('@hono/node-server');
+    const server = createAdaptorServer({ ...serverOptions, overrideGlobalObjects: false }) as Server;
+    attachIdleShutdown(server, { idleMs,
+        busy: () => updateJob.active || loginBrowser.active || linkCheckJob.active || transfer.importActive || transfer.shareActive
+            || Boolean(scan) || removing || maintenance.active,
+        onIdle: async () => {
+            console.log('管理服务空闲，退出等待下次访问唤醒');
+            catalogReader.close();
+            await transfer.close();
+        },
+    });
     server.on('error', error => {
         const message = (error as NodeJS.ErrnoException).code === 'EADDRINUSE'
             ? `端口 ${serverOptions.port} 已被占用。可设置 PORT 后重试。` : error.message;
         console.error(message);
         process.exitCode = 1;
     });
+    const ready = () => console.log(`本地视频资料库 http://127.0.0.1:${(server.address() as { port: number }).port}`);
+    if (fd === undefined) server.listen(serverOptions.port, serverOptions.hostname, ready);
+    else server.listen({ fd }, ready);
     return server;
 }
 
